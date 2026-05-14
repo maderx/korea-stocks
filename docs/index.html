@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>한국 주식 AI 추천 - 실시간</title>
+  <style>
+    :root {
+      --bg: #0d1117; --surface: #161b22; --surface2: #1c2128;
+      --border: #30363d; --text: #e6edf3; --muted: #8b949e;
+      --up: #3fb950; --down: #f85149; --accent: #58a6ff; --gold: #e3b341;
+      --purple: #bc8cff;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: 'Malgun Gothic','Apple SD Gothic Neo',sans-serif; min-height: 100vh; }
+
+    /* ── HEADER ── */
+    header {
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      padding: 14px 24px; display: flex; align-items: center; justify-content: space-between;
+      position: sticky; top: 0; z-index: 20;
+    }
+    header h1 { font-size: 1.15rem; font-weight: 800; color: var(--accent); }
+    header h1 span { color: var(--gold); }
+    .live-badge {
+      display: flex; align-items: center; gap: 6px;
+      background: rgba(63,185,80,0.12); border: 1px solid var(--up);
+      border-radius: 20px; padding: 4px 12px; font-size: 0.78rem; color: var(--up); font-weight: 600;
+    }
+    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--up); animation: pulse 1.2s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.25} }
+
+    /* ── MARKET BAR ── */
+    .market-bar {
+      display: flex; gap: 28px; padding: 10px 24px;
+      border-bottom: 1px solid var(--border); overflow-x: auto; font-size: 0.82rem;
+      scrollbar-width: none;
+    }
+    .market-bar::-webkit-scrollbar { display: none; }
+    .market-item { display: flex; gap: 7px; white-space: nowrap; align-items: center; }
+    .market-item .mname { color: var(--muted); }
+    .market-item .mval  { font-weight: 700; }
+
+    .up   { color: var(--up); }
+    .down { color: var(--down); }
+
+    /* ── LAYOUT ── */
+    .container { max-width: 1140px; margin: 0 auto; padding: 28px 16px; }
+
+    .section-title {
+      font-size: 0.78rem; font-weight: 700; color: var(--muted); letter-spacing: 0.1em;
+      text-transform: uppercase; margin-bottom: 14px; display: flex; align-items: center; gap: 8px;
+    }
+    .section-title::after { content:''; flex: 1; height: 1px; background: var(--border); }
+
+    /* ── 추천 기준 카드 ── */
+    .criteria-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(168px,1fr));
+      gap: 10px; margin-bottom: 36px;
+    }
+    .crit-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px 14px 12px; position: relative; overflow: hidden;
+    }
+    .crit-card::before {
+      content:''; position: absolute; inset: 0 0 auto 0; height: 3px;
+      background: var(--ccolor);
+    }
+    .crit-icon { font-size: 1.4rem; margin-bottom: 6px; }
+    .crit-name { font-size: 0.88rem; font-weight: 700; margin-bottom: 3px; }
+    .crit-weight {
+      font-size: 0.72rem; font-weight: 700; padding: 1px 7px; border-radius: 8px;
+      display: inline-block; margin-bottom: 8px;
+      background: rgba(255,255,255,0.07); color: var(--muted);
+    }
+    .crit-desc { font-size: 0.73rem; color: var(--muted); line-height: 1.5; }
+
+    /* ── TOP PICK CARDS ── */
+    .top-picks {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(248px,1fr));
+      gap: 12px; margin-bottom: 36px;
+    }
+    .pick-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      padding: 16px; position: relative; overflow: hidden;
+      transition: transform 0.15s, border-color 0.15s; cursor: pointer;
+    }
+    .pick-card:hover { transform: translateY(-3px); border-color: var(--accent); }
+    .pick-card .rank {
+      position: absolute; top: 10px; right: 12px;
+      font-size: 2rem; font-weight: 900; color: rgba(255,255,255,0.04);
+    }
+    .badge {
+      font-size: 0.7rem; font-weight: 700; padding: 2px 9px; border-radius: 10px;
+      display: inline-block; margin-bottom: 8px;
+    }
+    .badge-strong { background: rgba(63,185,80,0.18); color: var(--up); }
+    .badge-buy    { background: rgba(88,166,255,0.18); color: var(--accent); }
+    .badge-watch  { background: rgba(227,179,65,0.18); color: var(--gold); }
+    .pick-card .ticker { font-size: 0.73rem; color: var(--muted); margin-bottom: 1px; }
+    .pick-card .pname  { font-size: 1rem; font-weight: 700; margin-bottom: 10px; }
+    .pick-card .price  { font-size: 1.28rem; font-weight: 800; }
+    .pick-card .pchange { font-size: 0.84rem; font-weight: 600; margin-top: 2px; }
+    .pick-card .target {
+      margin-top: 10px; font-size: 0.77rem; color: var(--muted);
+      border-top: 1px solid var(--border); padding-top: 8px; margin-bottom: 10px;
+    }
+    .pick-card .target b { color: var(--text); }
+
+    /* 세부 점수 바 */
+    .score-rows { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+    .score-row { display: flex; align-items: center; gap: 6px; font-size: 0.68rem; }
+    .score-row .slabel { color: var(--muted); width: 60px; flex-shrink: 0; }
+    .score-row .sbar { flex: 1; height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; }
+    .score-row .sfill { height: 100%; border-radius: 2px; background: var(--ccolor, var(--up)); }
+    .score-row .sval { width: 24px; text-align: right; color: var(--muted); font-weight: 600; }
+    .overall-score {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border);
+      font-size: 0.75rem;
+    }
+    .overall-score .slabel { color: var(--muted); }
+    .overall-score .score-pill {
+      font-size: 0.78rem; font-weight: 800; padding: 1px 10px; border-radius: 10px;
+    }
+    .score-high { background: rgba(63,185,80,0.2); color: var(--up); }
+    .score-mid  { background: rgba(88,166,255,0.2); color: var(--accent); }
+    .score-low  { background: rgba(227,179,65,0.2); color: var(--gold); }
+
+    /* ── TABLE ── */
+    .table-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin-bottom: 36px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.87rem; }
+    thead th {
+      background: rgba(255,255,255,0.03); padding: 11px 14px;
+      text-align: left; color: var(--muted); font-size: 0.76rem; font-weight: 700;
+      border-bottom: 1px solid var(--border);
+    }
+    thead th.right { text-align: right; }
+    tbody tr { border-bottom: 1px solid rgba(48,54,61,0.55); transition: background 0.1s; }
+    tbody tr:last-child { border-bottom: none; }
+    tbody tr:hover { background: rgba(255,255,255,0.025); }
+    tbody td { padding: 11px 14px; vertical-align: middle; }
+    tbody td.right { text-align: right; }
+    .signal {
+      font-size: 0.71rem; font-weight: 700; padding: 2px 8px; border-radius: 8px; white-space: nowrap;
+    }
+    .signal-강력매수 { background: rgba(63,185,80,0.18); color: var(--up); }
+    .signal-매수     { background: rgba(88,166,255,0.18); color: var(--accent); }
+    .signal-관망     { background: rgba(227,179,65,0.18); color: var(--gold); }
+    .signal-매도     { background: rgba(248,81,73,0.18);  color: var(--down); }
+    .sub { font-size: 0.73rem; color: var(--muted); margin-top: 2px; }
+
+    /* mini score bars in table */
+    .mini-scores { display: flex; gap: 2px; margin-top: 4px; }
+    .mini-bar { height: 3px; border-radius: 2px; flex: 1; }
+
+    .flash-up   { animation: flashUp   0.55s; }
+    .flash-down { animation: flashDown 0.55s; }
+    @keyframes flashUp   { 0%{background:rgba(63,185,80,0.2)}  100%{background:transparent} }
+    @keyframes flashDown { 0%{background:rgba(248,81,73,0.2)}  100%{background:transparent} }
+
+    /* ── INSIGHTS ── */
+    .insights-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px,1fr)); gap: 12px; margin-bottom: 36px; }
+    .insight-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      padding: 18px; border-left: 3px solid var(--icolor);
+    }
+    .insight-header { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+    .insight-icon { font-size: 1.5rem; flex-shrink: 0; }
+    .insight-title { font-size: 0.95rem; font-weight: 700; line-height: 1.3; }
+    .insight-body { font-size: 0.82rem; color: var(--muted); line-height: 1.65; margin-bottom: 12px; }
+    .insight-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+    .insight-tag {
+      font-size: 0.7rem; padding: 2px 8px; border-radius: 8px;
+      background: rgba(255,255,255,0.06); color: var(--muted); border: 1px solid var(--border);
+    }
+
+    footer {
+      text-align: center; padding: 22px; font-size: 0.74rem; color: var(--muted);
+      border-top: 1px solid var(--border);
+    }
+    footer .warn { color: var(--down); }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>📈 한국 주식 <span>AI 추천</span></h1>
+  <div class="live-badge"><div class="live-dot"></div> LIVE 실시간</div>
+</header>
+
+<div class="market-bar">
+  <div class="market-item"><span class="mname">KOSPI</span><span class="mval" id="kospi">2,648.12</span><span class="up">▲0.42%</span></div>
+  <div class="market-item"><span class="mname">KOSDAQ</span><span class="mval" id="kosdaq">876.34</span><span class="up">▲0.81%</span></div>
+  <div class="market-item"><span class="mname">USD/KRW</span><span class="mval">1,362</span><span class="down">▼0.12%</span></div>
+  <div class="market-item"><span class="mname">삼성전자</span><span class="mval" id="m-samsung">75,200</span><span class="up">▲1.08%</span></div>
+  <div class="market-item"><span class="mname">SK하이닉스</span><span class="mval" id="m-hynix">198,500</span><span class="down">▼0.25%</span></div>
+  <div class="market-item"><span class="mname">업데이트</span><span class="mval" id="updateTime">--:--:--</span></div>
+</div>
+
+<div class="container">
+
+  <!-- ① 추천 기준 -->
+  <div class="section-title">AI 추천 기준 (6개 지표 종합 점수)</div>
+  <div class="criteria-grid" id="criteriaGrid"></div>
+
+  <!-- ② TOP 추천 종목 -->
+  <div class="section-title">🔥 오늘의 TOP 추천 종목</div>
+  <div class="top-picks" id="topPicks"></div>
+
+  <!-- ③ 전체 테이블 -->
+  <div class="section-title">전체 추천 종목 상세</div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>#</th><th>종목명</th>
+          <th class="right">현재가</th><th class="right">등락률</th>
+          <th class="right">목표가</th><th class="right">기대수익</th>
+          <th>신호</th><th>종합점수</th><th>추천 이유</th>
+        </tr>
+      </thead>
+      <tbody id="stockTable"></tbody>
+    </table>
+  </div>
+
+  <!-- ④ 시장 인사이트 -->
+  <div class="section-title">💡 시장 인사이트</div>
+  <div class="insights-grid" id="insightsGrid"></div>
+
+</div>
+
+<footer>
+  <span class="warn">⚠ 본 정보는 투자 참고용이며 투자 손실에 대한 책임은 본인에게 있습니다.</span><br/>
+  시뮬레이션 데이터 기반 · AI 분석 엔진 · 실제 투자 전 전문가 상담 권고
+</footer>
+
+<script>
+/* ============================
+   추천 기준 정의
+   ============================ */
+const CRITERIA = [
+  { key:'val',  name:'밸류에이션',   weight:15, icon:'💰', color:'#58a6ff',
+    desc:'PBR·PER을 업종 평균과 비교. 저평가 구간일수록 높은 점수 부여' },
+  { key:'mom',  name:'모멘텀',       weight:20, icon:'🚀', color:'#3fb950',
+    desc:'수출·수주·판매량 증가 추세. 업황 가속도가 클수록 높은 점수' },
+  { key:'flow', name:'수급',         weight:20, icon:'🏦', color:'#bc8cff',
+    desc:'외국인·기관 순매수 지속 여부 및 공매도 비율 역방향 분석' },
+  { key:'theme',name:'섹터 테마',    weight:25, icon:'🧩', color:'#e3b341',
+    desc:'AI·반도체·전기차·바이오 등 글로벌 주도 테마 직접 수혜 여부' },
+  { key:'earn', name:'실적 개선',    weight:10, icon:'📊', color:'#f78166',
+    desc:'최근 2분기 어닝 서프라이즈 및 증권사 컨센서스 상향 조정률' },
+  { key:'upside',name:'목표가 괴리', weight:10, icon:'🎯', color:'#39d353',
+    desc:'증권사 평균 목표가 대비 현재가 괴리율 20% 이상이면 추천 우선순위' },
+];
+
+/* ============================
+   종목 데이터 + 세부 점수
+   ============================ */
+const stocks = [
+  { ticker:'005930', name:'삼성전자',       price:75200,  target:92000,   signal:'강력매수', badge:'strong', score:92,
+    reason:'HBM4 공급 수혜 + 외국인 순매수 급증',
+    scores:{ val:75, mom:95, flow:95, theme:98, earn:90, upside:90 } },
+  { ticker:'000660', name:'SK하이닉스',     price:198500, target:250000,  signal:'강력매수', badge:'strong', score:95,
+    reason:'AI 메모리 독점 지위 + 엔비디아 수요 폭증',
+    scores:{ val:80, mom:100, flow:90, theme:100, earn:100, upside:95 } },
+  { ticker:'005380', name:'현대차',         price:213500, target:270000,  signal:'강력매수', badge:'strong', score:88,
+    reason:'SUV 판매 호조 + PBR 0.7배 저평가 + 전기차 수익성 개선',
+    scores:{ val:95, mom:90, flow:85, theme:80, earn:85, upside:90 } },
+  { ticker:'207940', name:'삼성바이오로직스',price:820000, target:1000000, signal:'매수',    badge:'buy',    score:81,
+    reason:'CMO 수주 증가 + 4공장 본격 가동 시작',
+    scores:{ val:60, mom:90, flow:80, theme:85, earn:85, upside:85 } },
+  { ticker:'012330', name:'현대모비스',     price:195000, target:250000,  signal:'매수',    badge:'buy',    score:80,
+    reason:'전기차 부품 수주 증가 + PBR 0.6배 극저평가',
+    scores:{ val:95, mom:80, flow:75, theme:78, earn:75, upside:85 } },
+  { ticker:'035420', name:'NAVER',          price:192000, target:230000,  signal:'매수',    badge:'buy',    score:78,
+    reason:'AI 검색 전환 가속 + 광고 수익 회복세',
+    scores:{ val:75, mom:80, flow:72, theme:85, earn:78, upside:80 } },
+  { ticker:'028260', name:'삼성물산',       price:115000, target:145000,  signal:'매수',    badge:'buy',    score:77,
+    reason:'자사주 소각 + 건설·패션 실적 동반 개선',
+    scores:{ val:80, mom:78, flow:78, theme:70, earn:75, upside:83 } },
+  { ticker:'068270', name:'셀트리온',       price:165500, target:210000,  signal:'매수',    badge:'buy',    score:76,
+    reason:'짐펜트라 미국 판매 성장 + 파이프라인 기대',
+    scores:{ val:70, mom:80, flow:72, theme:80, earn:75, upside:83 } },
+  { ticker:'035720', name:'카카오',         price:38450,  target:50000,   signal:'매수',    badge:'buy',    score:74,
+    reason:'역대 최저 PBR 진입 + 카카오페이 수익성 개선',
+    scores:{ val:88, mom:70, flow:65, theme:72, earn:72, upside:88 } },
+  { ticker:'006400', name:'삼성SDI',        price:172500, target:220000,  signal:'매수',    badge:'buy',    score:72,
+    reason:'유럽 전기차 회복 + 신규 고객사 확보',
+    scores:{ val:78, mom:70, flow:68, theme:72, earn:68, upside:82 } },
+  { ticker:'051910', name:'LG화학',         price:268000, target:320000,  signal:'관망',   badge:'watch',  score:58,
+    reason:'배터리 사업 분리 이후 구조 불확실성 지속',
+    scores:{ val:70, mom:55, flow:50, theme:60, earn:52, upside:62 } },
+  { ticker:'096770', name:'SK이노베이션',   price:99800,  target:130000,  signal:'관망',   badge:'watch',  score:55,
+    reason:'합병 시너지 가시화 전까지 실적 불투명',
+    scores:{ val:68, mom:52, flow:48, theme:58, earn:48, upside:60 } },
+];
+
+/* ============================
+   시장 인사이트
+   ============================ */
+const INSIGHTS = [
+  { icon:'🤖', color:'#58a6ff', title:'AI 반도체, 2026년 가장 강한 섹터',
+    body:'엔비디아의 GB200 NVL72 출시로 HBM3E 수요가 폭발적으로 증가 중. SK하이닉스는 HBM 시장점유율 50% 이상을 유지하며 독점적 지위를 확보. 삼성전자도 HBM4 인증 통과 시 실적 레버리지 극대화 예상.',
+    tags:['SK하이닉스','삼성전자','HBM','AI 수혜'] },
+  { icon:'🚗', color:'#3fb950', title:'전기차: 완성차 ↑ 배터리셀 ↓ 차별화',
+    body:'현대차는 아이오닉9 출시 + 미국 IRA 수혜로 전기차 수익성 흑자 전환. 반면 배터리 셀 업체(삼성SDI·LG화학)는 유럽 전기차 수요 회복 속도가 예상보다 느려 실적 회복이 지연되고 있음.',
+    tags:['현대차','삼성SDI','LG화학','전기차 분화'] },
+  { icon:'📉', color:'#e3b341', title:'밸류업 수혜주: PBR 낮은 대형주 주목',
+    body:'정부 기업 밸류업 프로그램이 지속됨에 따라 PBR 1배 미만 대형주의 자사주 매입·소각 압력이 증가. 현대모비스(0.6배), 현대차(0.7배), 삼성물산(할인율 40%)은 정책 수혜 가능성 높음.',
+    tags:['현대모비스','현대차','삼성물산','밸류업'] },
+  { icon:'💊', color:'#bc8cff', title:'바이오: CMO > 바이오시밀러 > 신약 순',
+    body:'삼성바이오로직스의 4공장 풀 가동으로 CMO 수익성이 최상단. 셀트리온은 짐펜트라 미국 처방 증가세가 뚜렷하나 마케팅 비용 부담 존재. 신약 개발사는 2026년 하반기 임상 결과 전까지 관망 권고.',
+    tags:['삼성바이오로직스','셀트리온','CMO','바이오시밀러'] },
+  { icon:'💻', color:'#f78166', title:'플랫폼주: 바닥 통과, 분할 매수 전략 유효',
+    body:'카카오는 PBR이 역대 최저 구간(0.8배)에 진입하며 하방 리스크 제한. NAVER는 하이퍼클로바X 기반 AI 검색 전환율이 분기마다 증가 중. 두 종목 모두 즉각적 모멘텀보다는 장기 회복 관점에서 접근 권고.',
+    tags:['카카오','NAVER','AI 플랫폼','저PBR'] },
+];
+
+/* ============================
+   렌더 함수들
+   ============================ */
+let liveData = stocks.map(s => ({...s, live: s.price, changePct: 0}));
+
+function fmt(n) { return Math.round(n).toLocaleString('ko-KR'); }
+function sign(v) { return v >= 0 ? '+' : ''; }
+function scoreClass(v) { return v >= 80 ? 'score-high' : v >= 65 ? 'score-mid' : 'score-low'; }
+
+function renderCriteria() {
+  document.getElementById('criteriaGrid').innerHTML = CRITERIA.map(c => `
+    <div class="crit-card" style="--ccolor:${c.color}">
+      <div class="crit-icon">${c.icon}</div>
+      <div class="crit-name">${c.name}</div>
+      <div class="crit-weight">가중치 ${c.weight}%</div>
+      <div class="crit-desc">${c.desc}</div>
+    </div>
+  `).join('');
+}
+
+function scoreRows(sc) {
+  return CRITERIA.map(c => `
+    <div class="score-row">
+      <span class="slabel">${c.name}</span>
+      <div class="sbar"><div class="sfill" style="width:${sc[c.key]}%;background:${c.color}"></div></div>
+      <span class="sval">${sc[c.key]}</span>
+    </div>
+  `).join('');
+}
+
+function miniScoreBars(sc) {
+  return CRITERIA.map(c =>
+    `<div class="mini-bar" style="background:${c.color};opacity:${sc[c.key]/100};width:${100/CRITERIA.length}%"></div>`
+  ).join('');
+}
+
+function renderTopPicks() {
+  const top = liveData.filter(s => s.badge !== 'watch').slice(0,6);
+  document.getElementById('topPicks').innerHTML = top.map((s,i) => `
+    <div class="pick-card" onclick="window.open('https://finance.naver.com/item/main.naver?code=${s.ticker}','_blank')" title="네이버 종목 페이지 열기">
+      <div class="rank">${i+1}</div>
+      <div class="badge badge-${s.badge === 'strong' ? 'strong' : 'buy'}">${s.badge === 'strong' ? '강력매수' : '매수'}</div>
+      <div class="ticker">${s.ticker}</div>
+      <div class="pname">${s.name}</div>
+      <div class="price ${s.changePct >= 0 ? 'up' : 'down'}" id="card-price-${s.ticker}">${fmt(s.live)}원</div>
+      <div class="pchange ${s.changePct >= 0 ? 'up' : 'down'}" id="card-chg-${s.ticker}">${s.changePct >= 0 ? '▲' : '▼'} ${Math.abs(s.changePct).toFixed(2)}%</div>
+      <div class="target">목표가 <b>${fmt(s.target)}원</b> · 기대수익 <b class="up">+${(((s.target-s.live)/s.live)*100).toFixed(1)}%</b></div>
+      <div class="score-rows">${scoreRows(s.scores)}</div>
+      <div class="overall-score">
+        <span class="slabel">종합 점수</span>
+        <span class="score-pill ${scoreClass(s.score)}">${s.score}점</span>
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderTable() {
+  document.getElementById('stockTable').innerHTML = liveData.map((s,i) => `
+    <tr id="row-${s.ticker}" style="cursor:pointer" onclick="window.open('https://finance.naver.com/item/main.naver?code=${s.ticker}','_blank')" title="네이버 종목 페이지 열기">
+      <td>${i+1}</td>
+      <td><b>${s.name}</b><div class="sub">${s.ticker}</div></td>
+      <td class="right"><b id="tprice-${s.ticker}">${fmt(s.live)}</b></td>
+      <td class="right ${s.changePct >= 0 ? 'up' : 'down'}" id="tchg-${s.ticker}">${sign(s.changePct)}${s.changePct.toFixed(2)}%</td>
+      <td class="right">${fmt(s.target)}</td>
+      <td class="right up">+${(((s.target-s.live)/s.live)*100).toFixed(1)}%</td>
+      <td><span class="signal signal-${s.signal}">${s.signal}</span></td>
+      <td>
+        <span class="score-pill ${scoreClass(s.score)}">${s.score}점</span>
+        <div class="mini-scores">${miniScoreBars(s.scores)}</div>
+      </td>
+      <td><div class="sub" style="font-size:0.78rem;color:var(--muted)">${s.reason}</div></td>
+    </tr>
+  `).join('');
+}
+
+function renderInsights() {
+  document.getElementById('insightsGrid').innerHTML = INSIGHTS.map(ins => `
+    <div class="insight-card" style="--icolor:${ins.color}">
+      <div class="insight-header">
+        <div class="insight-icon">${ins.icon}</div>
+        <div class="insight-title">${ins.title}</div>
+      </div>
+      <div class="insight-body">${ins.body}</div>
+      <div class="insight-tags">${ins.tags.map(t=>`<span class="insight-tag">${t}</span>`).join('')}</div>
+    </div>
+  `).join('');
+}
+
+/* ============================
+   실시간 업데이트
+   ============================ */
+function tickPrice(v) { return v * (1 + (Math.random()-0.49)*0.0018); }
+
+function updateMarketBar() {
+  ['kospi','kosdaq'].forEach(id => {
+    const el = document.getElementById(id);
+    const v = parseFloat(el.textContent.replace(/,/g,'')) * (1+(Math.random()-0.49)*0.0004);
+    el.textContent = v.toLocaleString('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2});
+  });
+}
+
+function tick() {
+  document.getElementById('updateTime').textContent = new Date().toLocaleTimeString('ko-KR');
+  updateMarketBar();
+
+  liveData.forEach(s => {
+    const prev = s.live;
+    s.live = tickPrice(s.live);
+    s.changePct = ((s.live - s.price) / s.price) * 100;
+    const dir = s.live >= prev ? 'up' : 'down';
+
+    // table
+    const pEl = document.getElementById(`tprice-${s.ticker}`);
+    const cEl = document.getElementById(`tchg-${s.ticker}`);
+    const rEl = document.getElementById(`row-${s.ticker}`);
+    if (pEl) { pEl.textContent = fmt(s.live); pEl.className = dir; }
+    if (cEl) { cEl.textContent = `${sign(s.changePct)}${s.changePct.toFixed(2)}%`; cEl.className = `right ${dir}`; }
+    if (rEl) { rEl.classList.remove('flash-up','flash-down'); void rEl.offsetWidth; rEl.classList.add(`flash-${dir}`); }
+
+    // card
+    const cpEl = document.getElementById(`card-price-${s.ticker}`);
+    const ccEl = document.getElementById(`card-chg-${s.ticker}`);
+    if (cpEl) { cpEl.textContent = `${fmt(s.live)}원`; cpEl.className = `price ${dir}`; }
+    if (ccEl) { ccEl.textContent = `${s.changePct>=0?'▲':'▼'} ${Math.abs(s.changePct).toFixed(2)}%`; ccEl.className = `pchange ${dir}`; }
+  });
+}
+
+// 초기 렌더
+renderCriteria();
+renderTopPicks();
+renderTable();
+renderInsights();
+document.getElementById('updateTime').textContent = new Date().toLocaleTimeString('ko-KR');
+
+// 실시간 업데이트
+setInterval(tick, 1500);
+</script>
+</body>
+</html>
